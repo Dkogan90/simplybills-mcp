@@ -1,45 +1,69 @@
 # simplybills-mcp
 
-Connect ChatGPT, Claude or any MCP-capable client to your [SimplyBills](https://simplybills.de) account. Your own AI can then read your data and create invoices, quotes, customers and expenses, and (on the Max plan) send and delete documents. Every send or delete asks you for confirmation first.
+Connect ChatGPT, Claude or any MCP-capable client to your [SimplyBills](https://simplybills.de) account. Your own AI can then read your data and create invoice, quote and cancellation drafts, customers and expenses, and (on the Max plan) send and delete documents. Every send or delete asks you for confirmation first.
 
-SimplyBills runs a remote MCP server at:
+SimplyBills runs a remote MCP server (Streamable HTTP, OAuth 2.1):
 
-```
-https://app.simplybills.de/api/mcp
-```
+| Address | For |
+|---------|-----|
+| `https://app.simplybills.de/api/mcp` | Claude, Claude Code, Codex and other clients |
+| `https://app.simplybills.de/api/mcp/openai` | ChatGPT. Same tools, but bank details, tax number and VAT ID are neither accepted nor returned (OpenAI does not allow them in apps). Enter them in SimplyBills under Einstellungen, Firma. |
 
-It uses OAuth: you log in once in your browser and allow access, no tokens to copy. Clients that support remote MCP servers connect to it directly, so there is nothing to install.
+You log in once in your browser and allow access, no tokens to copy. Clients that support remote MCP servers connect directly, so there is nothing to install.
 
 This repository also contains a small local bridge (stdio) for clients that can only launch a local command. Most people do not need it. See [Local bridge](#local-bridge-for-stdio-only-clients) below.
 
-> Requires a SimplyBills account on the Pro or Max plan. The KI-Schnittstelle (MCP) is included there. Step-by-step guide with screenshots (German): [simplybills.de/ki-schnittstelle/anleitung](https://simplybills.de/ki-schnittstelle/anleitung).
+> Requires a SimplyBills account on the Pro or Max plan (the 30-day Pro trial of a new account counts). The Free plan has no access. Step-by-step guide with screenshots (German): [simplybills.de/ki-schnittstelle/anleitung](https://simplybills.de/ki-schnittstelle/anleitung).
 
 ## What your AI can do
 
-- Read invoices, quotes, cancellations, customers, company data and expenses
-- Create and update drafts: invoices, quotes, cancellations, customers, expenses, company profile (Pro and Max)
-- Send invoices, quotes, cancellations and reminders, and delete drafts, customers, expenses and catalog items (Max only, always with your confirmation)
+- Read invoices, quotes, cancellations, customers (with delivery addresses), company data and expenses, and search across them
+- Create and update drafts: invoices, quotes, cancellations, customers, delivery addresses, expenses, company profile (Pro and Max)
+- Record payments, including partial payments (Pro and Max)
+- Look up SimplyBills help, terms, privacy policy, news, e-invoicing guides and the meaning of KoSIT/Peppol error codes (Pro and Max)
+- Send invoices, quotes, cancellations and reminders, and delete documents, customers, expenses, catalog items and payments (Max only, always with your confirmation)
 - Find overdue invoices and draft reminders (the payment-coach flow)
-- Max also adds receivables management, business figures, a service catalog and batch work (see [Max features](#max-features))
+- Max also adds receivables management, business figures, a service catalog, batch work and attaching receipts to expenses (see [Max features](#max-features))
 
-Amounts, tax and the running invoice number are calculated by SimplyBills, so the AI cannot miscalculate them.
+Amounts, tax and the running invoice number are calculated by SimplyBills, so the AI cannot miscalculate them. New documents are always created as drafts; nothing leaves your account without a confirmed send.
 
 ### Plans and scopes
 
-The server grants OAuth scopes by plan. Free has no MCP access.
+The server grants OAuth scopes by plan and checks your current plan on every request. A downgrade removes `send` and `delete` immediately, even for connections that are already open.
 
 | Scope | Allows | Plan |
 |-------|--------|------|
-| `read` | Look up and search invoices, quotes, cancellations, customers, expenses, company profile and plan | Pro, Max |
-| `write` | Create and edit drafts, customers, expenses and the company profile | Pro, Max |
+| `read` | Look up and search invoices, quotes, cancellations, customers, expenses, company profile, plan, and SimplyBills help | Pro, Max |
+| `write` | Create and edit drafts, customers, expenses, the company profile, and record payments | Pro, Max |
 | `send` | Send documents and reminders by email, confirmation required | Max |
-| `delete` | Delete drafts, customers, expenses and catalog items, confirmation required | Max |
+| `delete` | Delete drafts, customers, expenses, catalog items and payments, confirmation required | Max |
 
-SimplyBills currently exposes 49 tools: 22 with `read`, 15 with `write`, 6 with `send` and 6 with `delete`. 25 of them need Max. The complete list with titles, scopes and example prompts is on [simplybills.de/ki-schnittstelle/funktionen](https://simplybills.de/ki-schnittstelle/funktionen).
+A tool that needs Max answers on Pro with `status: not_in_plan` instead of an error, even if its scope is `read` or `write`.
+
+### Tools
+
+SimplyBills currently exposes 62 tools (server version 1.6.0): 29 with `read`, 19 with `write`, 6 with `send` and 8 with `delete`. 28 of them need Max. The complete list with titles, scopes and example prompts is on [simplybills.de/ki-schnittstelle/funktionen](https://simplybills.de/ki-schnittstelle/funktionen).
+
+| Scope | Pro and Max | Max only |
+|-------|-------------|----------|
+| `read` (29) | `list_invoices`, `get_invoice`, `list_overdue_invoices`, `list_quotes`, `get_quote`, `list_cancellations`, `get_cancellation`, `list_customers`, `get_customer`, `list_customer_delivery_addresses`, `list_expenses`, `get_expense`, `get_company`, `get_usage`, `search`, `fetch`, `get_product_help`, `get_legal_text`, `get_subscription_status`, `get_news`, `get_einvoice_guide`, `explain_einvoice_error` | `get_receivables`, `search_items`, `get_item`, `get_revenue_report`, `get_vat_summary`, `get_profit`, `get_customer_stats` |
+| `write` (19) | `create_invoice_draft`, `update_invoice_draft`, `record_payment`, `create_quote_draft`, `create_cancellation_draft`, `create_customer`, `update_customer`, `create_customer_delivery_address`, `update_customer_delivery_address`, `create_expense`, `update_expense`, `update_company` | `create_invoices_batch`, `import_historical_invoices`, `mark_invoices_paid`, `update_dunning_settings`, `upsert_item`, `import_items`, `attach_expense_receipt` |
+| `send` (6) | none | `send_invoice`, `send_invoices_batch`, `send_reminder`, `send_reminders_batch`, `send_quote`, `send_cancellation` |
+| `delete` (8) | none | `delete_invoice` (drafts only), `delete_quote`, `delete_cancellation`, `delete_customer`, `delete_customer_delivery_address`, `delete_expense`, `delete_item`, `delete_payment` |
+
+`search` and `fetch` follow the format ChatGPT expects for search.
+
+### Confirmation before sending or deleting
+
+All `send_*` and `delete_*` tools, and `import_items`, work in two steps. The first call changes nothing and returns a summary plus a `confirm_token`. The AI has to show you the summary and ask. Only a second call with the same token and identical arguments runs the action. The token is bound to you and to that one call, is valid for 5 minutes and works once. The AI cannot confirm for you.
+
+Sending also goes through SimplyBills' usual checks against misuse (for example limits for new accounts). `create_invoice_draft`, `update_invoice_draft` and `send_*` additionally point out thin service descriptions or a missing service date, so the AI can mention them before anything goes out.
+
+Calls are limited to 120 per minute and user.
 
 ## Max features
 
-Four areas are Max only. Their tools also use the scopes above, so a `read` tool here still needs the Max plan. Full descriptions and example prompts: [Forderungsmanagement](https://simplybills.de/ki-schnittstelle/funktionen#mahnungen), [Geschäftszahlen](https://simplybills.de/ki-schnittstelle/funktionen#zahlen), [Leistungskatalog](https://simplybills.de/ki-schnittstelle/funktionen#katalog), [Stapel und Umzug](https://simplybills.de/ki-schnittstelle/funktionen#stapel).
+Four areas, plus receipts, are Max only. Their tools also use the scopes above, so a `read` tool here still needs the Max plan. Full descriptions and example prompts: [Forderungsmanagement](https://simplybills.de/ki-schnittstelle/funktionen#mahnungen), [Geschäftszahlen](https://simplybills.de/ki-schnittstelle/funktionen#zahlen), [Leistungskatalog](https://simplybills.de/ki-schnittstelle/funktionen#katalog), [Stapel und Umzug](https://simplybills.de/ki-schnittstelle/funktionen#stapel).
 
 ### Receivables management
 
@@ -49,7 +73,7 @@ Shows who pays late and for how long, and reminds in three stages (payment remin
 - `send_reminders_batch` (send): remind up to 20 overdue invoices at once, one confirmation for the whole batch
 - `update_dunning_settings` (write): your own reminder texts and whether late-payment interest is included by default
 
-`list_overdue_invoices` and `send_reminder` for single invoices stay as before (`list_overdue_invoices` on Pro and Max, `send_reminder` on Max).
+`list_overdue_invoices` for single invoices is available on Pro and Max, `send_reminder` on Max.
 
 ### Business figures
 
@@ -77,11 +101,15 @@ For people who write many invoices at once or move over from another program.
 - `mark_invoices_paid` (write): up to 50 invoices set to paid, each with its own payment date
 - `send_invoices_batch` (send): up to 10 drafts sent after a single confirmation
 
+### Receipts
+
+- `attach_expense_receipt` (write): attach a file (PDF, JPEG or PNG, up to 10 MB) to an expense. ChatGPT passes the file from the chat directly. Other clients get a one-time upload link (valid 10 minutes) and upload the file with `curl -X PUT`.
+
 ## Setup
 
 ### Claude (claude.ai and the Claude apps)
 
-1. Open claude.ai, go to Customize, then Connectors.
+1. Open claude.ai (or the Claude desktop app), go to Customize, then Connectors.
 2. Under Add, choose "Add custom connector".
 3. Enter `SimplyBills` as the name and `https://app.simplybills.de/api/mcp` as the URL, then continue.
 4. Log in to SimplyBills and allow access.
@@ -91,7 +119,7 @@ A custom connector also works on the free Claude plan.
 ### ChatGPT
 
 1. Open [chatgpt.com/plugins](https://chatgpt.com/plugins), click Add, then "Add custom MCP server".
-2. Enter `SimplyBills` as the name and `https://app.simplybills.de/api/mcp` as the server URL. Leave authentication on OAuth.
+2. Enter `SimplyBills` as the name and `https://app.simplybills.de/api/mcp/openai` as the server URL. Leave authentication on OAuth.
 3. Log in to SimplyBills and allow access.
 
 As far as we know, custom MCP servers need a paid ChatGPT plan.
@@ -115,7 +143,11 @@ The second command opens the login in your browser. The Codex app and editor ext
 
 ### Other clients
 
-If your client can add a remote MCP server by URL (Streamable HTTP with OAuth), point it at `https://app.simplybills.de/api/mcp` and follow the login.
+If your client can add a remote MCP server by URL (Streamable HTTP with OAuth), point it at `https://app.simplybills.de/api/mcp` and follow the login. Clients that only start local commands (for example Cursor, Cline or Windsurf, depending on version) can use the [local bridge](#local-bridge-for-stdio-only-clients).
+
+### SimplyBills app
+
+In the SimplyBills web app and the mobile app, Einstellungen, KI-Schnittstelle shows the addresses, a short guide and your connected applications. Connecting itself always happens in the browser.
 
 ## Local bridge for stdio-only clients
 
@@ -171,7 +203,8 @@ You can also pass the server URL as the first argument:
 
 ## Security
 
-- The connection uses OAuth 2.1 with PKCE (S256) and is audience-bound to the SimplyBills MCP endpoint.
+- The connection uses OAuth 2.1 with PKCE (S256) and is audience-bound to the SimplyBills MCP endpoint. Access tokens are short-lived (10 minutes), refresh tokens last 30 days and rotate.
+- You choose the permissions (scopes) on the consent screen, and the server offers only what your plan allows.
 - Sending and deleting always require a confirmation step that the AI must surface to you before it runs.
 - Revoke any connected AI at any time in SimplyBills under Einstellungen, KI-Schnittstelle.
 - The local bridge stores its tokens under `~/.simplybills/` (files `0600`), never in the config you share.
